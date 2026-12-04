@@ -1,0 +1,45 @@
+name: Viktoria TTS
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: Text hlasenia
+        required: true
+        default: "Ahoj. Tu je Viktória. Teraz už dokážem vytvárať nové hlasové oznámenia."
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Instalacia TTS
+        run: |
+          python3 -m venv /tmp/viktoria
+          /tmp/viktoria/bin/pip install --upgrade edge-tts
+
+      - name: Generovanie hlasu
+        env:
+          MESSAGE: ${{ inputs.text }}
+        run: |
+          /tmp/viktoria/bin/edge-tts \
+            --voice sk-SK-ViktoriaNeural \
+            --text "$MESSAGE" \
+            --write-media hlas.mp3
+          test -s hlas.mp3
+
+      - name: Ulozenie MP3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILE="hlas-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.mp3"
+          gh api --method PUT \
+            "repos/$GITHUB_REPOSITORY/contents/$FILE" \
+            -f message="Viktoria TTS" \
+            -f branch=main \
+            -f content="$(base64 -w 0 hlas.mp3)" \
+            --jq '.content.download_url'
