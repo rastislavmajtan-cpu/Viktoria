@@ -1,0 +1,76 @@
+name: VIKTORIA STUDIO
+
+on:
+  workflow_dispatch:
+    inputs:
+      filename:
+        description: Nazov MP3 bez pripony
+        required: true
+        type: string
+      text:
+        description: Text hlasoveho oznamenia
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Kontrola vstupov
+        env:
+          FILE: ${{ inputs.filename }}
+          MESSAGE: ${{ inputs.text }}
+        run: |
+          [[ "$FILE" =~ ^[a-z0-9_-]{1,64}$ ]] || {
+            echo "Neplatny nazov suboru"
+            exit 1
+          }
+          test -n "$MESSAGE"
+          test "${#MESSAGE}" -le 1000
+
+      - name: Instalacia generatora
+        run: |
+          python3 -m venv /tmp/viktoria
+          /tmp/viktoria/bin/pip install edge-tts
+
+      - name: Generovanie hlasu
+        env:
+          MESSAGE: ${{ inputs.text }}
+        run: |
+          /tmp/viktoria/bin/edge-tts \
+            --voice sk-SK-ViktoriaNeural \
+            --text="$MESSAGE" \
+            --write-media hlas.mp3
+          test -s hlas.mp3
+
+      - name: Ulozenie nahravky
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ inputs.filename }}
+        run: |
+          python3 - <<'PY'
+          import json, base64, os
+          with open("hlas.mp3", "rb") as f:
+              audio = base64.b64encode(f.read()).decode()
+          with open("payload.json", "w") as f:
+              json.dump({
+                  "message": "Viktoria Studio: " + os.environ["FILE"],
+                  "branch": "main",
+                  "content": audio
+              }, f)
+          PY
+
+          URL=$(gh api --method PUT \
+            "repos/$GITHUB_REPOSITORY/contents/static/$FILE.mp3" \
+            --input payload.json \
+            --jq '.content.download_url')
+
+          echo "## Nahravka je pripravena" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Prehrat MP3]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "$URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "$URL"
