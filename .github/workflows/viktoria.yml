@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       text:
-        description: Text hlasenia
+        description: Text hlasoveho oznamenia
         required: true
-        default: "Ahoj. Tu je Viktória. Teraz už dokážem vytvárať nové hlasové oznámenia."
+        type: string
 
 permissions:
   contents: write
@@ -20,7 +20,7 @@ jobs:
       - name: Instalacia TTS
         run: |
           python3 -m venv /tmp/viktoria
-          /tmp/viktoria/bin/pip install --upgrade edge-tts
+          /tmp/viktoria/bin/pip install edge-tts
 
       - name: Generovanie hlasu
         env:
@@ -28,7 +28,7 @@ jobs:
         run: |
           /tmp/viktoria/bin/edge-tts \
             --voice sk-SK-ViktoriaNeural \
-            --text "$MESSAGE" \
+            --text="$MESSAGE" \
             --write-media hlas.mp3
           test -s hlas.mp3
 
@@ -37,9 +37,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           FILE="hlas-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.mp3"
+
+          python3 - <<'PY'
+          import json, base64
+          with open('hlas.mp3', 'rb') as f:
+              audio = base64.b64encode(f.read()).decode('ascii')
+          with open('payload.json', 'w') as f:
+              json.dump({
+                  'message': 'Viktoria TTS',
+                  'branch': 'main',
+                  'content': audio
+              }, f)
+          PY
+
           gh api --method PUT \
             "repos/$GITHUB_REPOSITORY/contents/$FILE" \
-            -f message="Viktoria TTS" \
-            -f branch=main \
-            -f content="$(base64 -w 0 hlas.mp3)" \
+            --input payload.json \
             --jq '.content.download_url'
