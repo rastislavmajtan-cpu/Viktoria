@@ -11,6 +11,11 @@ on:
         description: Text hlasoveho oznamenia
         required: true
         type: string
+      overwrite:
+        description: Prepisat existujucu nahravku
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -52,25 +57,54 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FILE: ${{ inputs.filename }}
+          OVERWRITE: ${{ inputs.overwrite }}
         run: |
+          ENDPOINT="repos/$GITHUB_REPOSITORY/contents/static/$FILE.mp3"
+
+          if SHA=$(gh api --method GET \
+            "$ENDPOINT?ref=main" \
+            --jq '.sha' 2>lookup_error.txt); then
+
+            if [ "$OVERWRITE" != "true" ]; then
+              echo "Subor uz existuje. Povol overwrite."
+              exit 1
+            fi
+
+            test -n "$SHA"
+
+          elif grep -q "HTTP 404" lookup_error.txt; then
+            SHA=""
+          else
+            cat lookup_error.txt
+            exit 1
+          fi
+
+          export SHA
+
           python3 - <<'PY'
           import json, base64, os
+
           with open("hlas.mp3", "rb") as f:
-              audio = base64.b64encode(f.read()).decode()
+              audio = base64.b64encode(f.read()).decode("ascii")
+
+          payload = {
+              "message": "Viktoria Studio: " + os.environ["FILE"],
+              "branch": "main",
+              "content": audio
+          }
+
+          if os.environ.get("SHA"):
+              payload["sha"] = os.environ["SHA"]
+
           with open("payload.json", "w") as f:
-              json.dump({
-                  "message": "Viktoria Studio: " + os.environ["FILE"],
-                  "branch": "main",
-                  "content": audio
-              }, f)
+              json.dump(payload, f)
           PY
 
           URL=$(gh api --method PUT \
-            "repos/$GITHUB_REPOSITORY/contents/static/$FILE.mp3" \
+            "$ENDPOINT" \
             --input payload.json \
             --jq '.content.download_url')
 
           echo "## Nahravka je pripravena" >> "$GITHUB_STEP_SUMMARY"
           echo "[Prehrat MP3]($URL)" >> "$GITHUB_STEP_SUMMARY"
-          echo "$URL" >> "$GITHUB_STEP_SUMMARY"
           echo "$URL"
