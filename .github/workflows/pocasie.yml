@@ -1,0 +1,119 @@
+name: Viktoria - Ako je vonku
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ziskanie pocasia a priprava textu
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, math, time
+          from pathlib import Path
+          from urllib.parse import urlencode
+          from urllib.request import urlopen
+
+          def cislo(x, low, high):
+              if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or not low <= x <= high:
+                  raise ValueError("Neplatny meteorologicky udaj")
+              return x
+
+          def stupne(x):
+              n = round(x)
+              a = abs(n)
+              jednotka = "stupeň" if a == 1 else "stupne" if 2 <= a <= 4 else "stupňov"
+              return ("mínus " if n < 0 else "") + f"{a} {jednotka}"
+
+          def report(d, now):
+              c = d["current"]
+              h = d["hourly"]
+              te = cislo(c["temperature_2m"], -60, 60)
+              poc = cislo(c["apparent_temperature"], -80, 80)
+              vietor = cislo(c["wind_speed_10m"], 0, 250)
+              maximum = cislo(d["daily"]["temperature_2m_max"][0], -60, 60)
+              cas = cislo(c["time"], now - 3600, now + 900)
+              idx = [i for i, t in enumerate(h["time"]) if cas < t <= cas + 21600]
+              if len(idx) != 6:
+                  raise ValueError("Neuplna sesthodinova predpoved")
+              p = max(cislo(h["precipitation_probability"][i], 0, 100) for i in idx)
+              poc_min = min([poc] + [cislo(h["apparent_temperature"][i], -80, 80) for i in idx])
+              naraz = max([vietor] + [cislo(h["wind_gusts_10m"][i], 0, 300) for i in idx])
+              if poc_min < 0:
+                  odev = "zimnú bundu, čiapku a rukavice"
+              elif poc_min < 5:
+                  odev = "teplú bundu a šál"
+              elif poc_min < 10:
+                  odev = "bundu a sveter"
+              elif poc_min < 15:
+                  odev = "prechodnú bundu"
+              elif poc_min < 20:
+                  odev = "ľahkú bundu"
+              elif poc_min < 25:
+                  odev = "tričko"
+              else:
+                  odev = "ľahké letné oblečenie"
+              text = (f"Vonku je podľa predpovede {stupne(te)}. "
+                      f"Pocitová teplota je {stupne(poc)}. "
+                      f"Dnešné maximum je {stupne(maximum)}. "
+                      f"Vietor má rýchlosť približne {round(vietor)} kilometrov za hodinu. "
+                      f"Odporúčam {odev}.")
+              if p >= 40:
+                  text += " V najbližších šiestich hodinách sú možné zrážky."
+                  if naraz >= 50 or poc_min <= 0:
+                      text += " Vhodná je nepremokavá bunda."
+                  else:
+                      text += " Zváž aj dáždnik."
+              if naraz >= 50:
+                  text += " Pozor na silné nárazy vetra."
+              return text
+
+          params = {
+              "latitude": 48.07, "longitude": 17.35,
+              "current": "temperature_2m,apparent_temperature,wind_speed_10m",
+              "hourly": "apparent_temperature,precipitation_probability,wind_gusts_10m",
+              "daily": "temperature_2m_max",
+              "timezone": "Europe/Bratislava",
+              "timeformat": "unixtime",
+              "wind_speed_unit": "kmh",
+              "temperature_unit": "celsius",
+              "forecast_days": 2,
+          }
+          try:
+              with urlopen("https://api.open-meteo.com/v1/forecast?" + urlencode(params), timeout=12) as r:
+                  data = json.load(r)
+              text = report(data, time.time())
+          except Exception as e:
+              print("Pocasie nedostupne:", type(e).__name__)
+              text = "Aktuálne údaje o počasí sa nepodarilo získať. Skús to prosím neskôr."
+          Path("text.txt").write_text(text, encoding="utf-8")
+          PY
+      - name: Instalacia TTS a generovanie hlasu
+        shell: bash
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check edge-tts
+          .venv/bin/edge-tts --voice sk-SK-ViktoriaNeural --text "$(cat text.txt)" --write-media hlas.mp3
+          test -s hlas.mp3
+      - name: Ulozenie MP3
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import base64, json
+          from pathlib import Path
+          content = base64.b64encode(Path("hlas.mp3").read_bytes()).decode("ascii")
+          Path("payload.json").write_text(json.dumps({
+              "message": "Viktoria - pocasie",
+              "content": content,
+              "branch": "main"
+          }), encoding="utf-8")
+          PY
+          gh api --method PUT "repos/${GITHUB_REPOSITORY}/contents/hlas-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.mp3" --input payload.json
