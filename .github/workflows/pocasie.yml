@@ -25,11 +25,34 @@ jobs:
                   raise ValueError("Neplatny meteorologicky udaj")
               return x
 
+          def slovom(n):
+              male = ("nula", "jeden", "dva", "tri", "štyri", "päť", "šesť", "sedem", "osem", "deväť",
+                      "desať", "jedenásť", "dvanásť", "trinásť", "štrnásť", "pätnásť", "šestnásť",
+                      "sedemnásť", "osemnásť", "devätnásť")
+              desiatky = ("", "", "dvadsať", "tridsať", "štyridsať", "päťdesiat", "šesťdesiat",
+                          "sedemdesiat", "osemdesiat", "deväťdesiat")
+              stovky = ("", "sto", "dvesto", "tristo")
+              if n < 0:
+                  return "mínus " + slovom(-n)
+              if n < 20:
+                  return male[n]
+              if n < 100:
+                  return desiatky[n // 10] + (male[n % 10] if n % 10 else "")
+              return stovky[n // 100] + (" " + slovom(n % 100) if n % 100 else "")
+
           def stupne(x):
               n = round(x)
               a = abs(n)
               jednotka = "stupeň" if a == 1 else "stupne" if 2 <= a <= 4 else "stupňov"
-              return ("mínus " if n < 0 else "") + f"{a} {jednotka}"
+              return f"{slovom(n)} {jednotka}"
+
+          def sloveso(x):
+              return "sú" if 2 <= abs(round(x)) <= 4 else "je"
+
+          def kilometre(x):
+              n = round(x)
+              jednotka = "kilometer" if n == 1 else "kilometre" if 2 <= n <= 4 else "kilometrov"
+              return f"{slovom(n)} {jednotka}"
 
           def report(d, now):
               c = d["current"]
@@ -59,10 +82,10 @@ jobs:
                   odev = "tričko"
               else:
                   odev = "ľahké letné oblečenie"
-              text = (f"Vonku je podľa predpovede {stupne(te)}. "
-                      f"Pocitová teplota je {stupne(poc)}. "
-                      f"Dnešné maximum je {stupne(maximum)}. "
-                      f"Vietor má rýchlosť približne {round(vietor)} kilometrov za hodinu. "
+              text = (f"Vonku {sloveso(te)} podľa predpovede {stupne(te)}. "
+                      f"Pocitovo {sloveso(poc)} {stupne(poc)}. "
+                      f"Predpovedané denné maximum má hodnotu {stupne(maximum)}. "
+                      f"Vietor má rýchlosť približne {kilometre(vietor)} za hodinu. "
                       f"Odporúčam {odev}.")
               if p >= 40:
                   text += " V najbližších šiestich hodinách sú možné zrážky."
